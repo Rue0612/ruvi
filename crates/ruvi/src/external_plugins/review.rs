@@ -64,6 +64,7 @@ pub(crate) struct PluginReviews {
     pub(super) direct: DirectWay,
     pub(super) tickets: Tickets,
     pub(super) openers: super::review_opener::Openers,
+    pub(super) destinations: super::review_destination::DestinationProbes,
     /// What the plugins said of the pull requests, by review id.
     pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
     /// What each review on its way to GitHub will be.
@@ -236,6 +237,7 @@ impl PluginReviews {
         for session in &gone {
             self.close_view(editor, session.id);
         }
+        self.forget_ended();
         gone.len()
     }
     #[cfg(test)]
@@ -473,19 +475,16 @@ mod undone;
 #[path = "review_update.rs"]
 mod update;
 use undone::AcceptedFile;
-
 #[path = "review_apply.rs"]
 mod apply;
 use apply::{execute_apply, plan_apply, save_accepted};
 pub(super) use apply::{rejection_reasons, unsaved_files};
-
 #[path = "review_base.rs"]
 mod base;
 #[path = "review_delete.rs"]
 mod delete;
 pub(super) use delete::going_files;
 use delete::{Trash, trash_accepted};
-
 #[cfg(test)]
 #[path = "review_disk_tests.rs"]
 mod disk_tests;

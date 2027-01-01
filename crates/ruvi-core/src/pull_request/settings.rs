@@ -39,6 +39,39 @@ pub(super) struct Settings {
     pub(super) hidden_ignores: Option<String>,
 }
 
+/// Remote URLs of `origin` read from Git's configuration.
+#[derive(Debug, Default)]
+pub(super) struct RemoteUrls {
+    pub(super) fetch: Option<String>,
+    pub(super) push: Option<String>,
+    /// Whether any `url.<base>.insteadOf` or `pushInsteadOf` rewrite rule is set.
+    pub(super) has_rewrites: bool,
+}
+
+impl RemoteUrls {
+    fn parse(listed: &str) -> Self {
+        let mut urls = Self::default();
+        let mut fields = listed.split('\0');
+        while let (Some(_scope), Some(entry)) = (fields.next(), fields.next()) {
+            let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+            if key == "remote.origin.url" {
+                if urls.fetch.is_none() && !value.is_empty() {
+                    urls.fetch = Some(value.to_owned());
+                }
+            } else if key == "remote.origin.pushurl" {
+                if urls.push.is_none() && !value.is_empty() {
+                    urls.push = Some(value.to_owned());
+                }
+            } else if key.starts_with("url.")
+                && (key.ends_with(".insteadof") || key.ends_with(".pushinsteadof"))
+            {
+                urls.has_rewrites = true;
+            }
+        }
+        urls
+    }
+}
+
 impl Settings {
     /// Reads what counts in the project at `root`.
     ///
@@ -47,14 +80,28 @@ impl Settings {
     /// signs: Ruvi doesn't follow it, and without it the commit or the push
     /// could be another one than the user expects.
     pub(super) fn read(root: &Path, deadline: Instant) -> Result<Self, String> {
+        Self::read_with_remotes(root, deadline).0
+    }
+
+    /// Reads both the project settings and `origin` remote URLs in a single
+    /// `git config` call.
+    pub(super) fn read_with_remotes(
+        root: &Path,
+        deadline: Instant,
+    ) -> (Result<Self, String>, RemoteUrls) {
         let mut args = vec!["config", "--list", "--show-scope", "-z"];
         if cfg!(test) {
             // Not those of whoever runs the tests.
             args.extend(["--local", "--includes"]);
         }
-        let listed =
-            project_git(root, &args, deadline).ok_or("Git's configuration can't be read")?;
-        Self::parse(&listed)
+        let Some(listed) = project_git(root, &args, deadline) else {
+            return (
+                Err("Git's configuration can't be read".to_owned()),
+                RemoteUrls::default(),
+            );
+        };
+        let urls = RemoteUrls::parse(&listed);
+        (Self::parse(&listed), urls)
     }
 
     /// `listed` is a scope, and then a key and its value on lines of their

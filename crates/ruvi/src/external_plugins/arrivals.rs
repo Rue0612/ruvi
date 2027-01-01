@@ -4,16 +4,22 @@
 
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::{FlowSession, FlowTarget};
-use ruvi_protocols::jsonrpc::ResponseError;
+use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    ReviewFocusParams, ReviewProposeParams, ReviewProposeResult, ReviewUpdateParams, methods,
+    ReviewFocusParams, ReviewProposeParams, ReviewProposeResult, ReviewPullRequestPlan,
+    ReviewUpdateParams, methods,
 };
+use ruvi_protocols::plugin_host::HostCall;
 
 use serde_json::Value;
 
 use super::host_ui::{CallScope, PluginUi};
 use super::map_tab::{self, MapTab};
 use super::review::PluginReviews;
+use super::review_destination::{
+    DeferredReviewCall, DeferredReviewKind, DestinationFound, ReviewReply,
+};
+use super::review_pull::EarlierLookup;
 use super::roots::Root;
 use super::take_params;
 use super::to_value;
@@ -22,6 +28,156 @@ use super::to_value;
 const UPDATED: &str = "Your files changed, so this review was updated";
 
 impl PluginUi {
+    /// Intercepts `review/propose` and `review/update` so a cold destination
+    /// cache miss on `continues` defers the RPC response until the background
+    /// probe finishes instead of blocking `externals_tick`.
+    pub(super) fn serve_or_defer_review(
+        &mut self,
+        mut call: HostCall,
+        editor: &mut EditorState,
+        scope: &CallScope,
+    ) -> Option<HostCall> {
+        match call.method.as_str() {
+            methods::REVIEW_PROPOSE => {
+                let params: ReviewProposeParams =
+                    match take_params(std::mem::take(&mut call.params)) {
+                        Ok(params) => params,
+                        Err(err) => {
+                            call.respond(Err(err));
+                            return None;
+                        }
+                    };
+                let roots = self.review_roots(&call.plugin, params.list.is_some(), scope);
+                if let EarlierLookup::Pending(root) =
+                    self.reviews
+                        .earlier_lookup(&call.plugin, &roots, params.pull_request.as_ref())
+                {
+                    let plugin = call.plugin.clone();
+                    self.deferred_reviews.push(DeferredReviewCall {
+                        plugin,
+                        reply: ReviewReply::Host(call),
+                        kind: DeferredReviewKind::Propose(params),
+                        roots,
+                        root,
+                    });
+                    return None;
+                }
+                let result = self
+                    .propose_review(&call.plugin, &params, editor, &roots)
+                    .map(|result| to_value(&result));
+                call.respond(result);
+                None
+            }
+            methods::REVIEW_UPDATE => {
+                let params: ReviewUpdateParams = match take_params(std::mem::take(&mut call.params))
+                {
+                    Ok(params) => params,
+                    Err(err) => {
+                        call.respond(Err(err));
+                        return None;
+                    }
+                };
+                let is_list = self.reviews.is_list(params.review.0);
+                let roots = self.review_roots(&call.plugin, is_list, scope);
+                if let Some(root) = self.pending_update_root(&call.plugin, &params, &roots) {
+                    let plugin = call.plugin.clone();
+                    self.deferred_reviews.push(DeferredReviewCall {
+                        plugin,
+                        reply: ReviewReply::Host(call),
+                        kind: DeferredReviewKind::Update(params),
+                        roots,
+                        root,
+                    });
+                    return None;
+                }
+                let result = self
+                    .update_review(&call.plugin, &params, editor, &roots)
+                    .map(|()| Value::Null);
+                call.respond(result);
+                None
+            }
+            _ => Some(call),
+        }
+    }
+
+    /// Returns the canonical root key when `review/update` must wait on a cold
+    /// destination probe before validating `continues`.
+    pub(super) fn pending_update_root(
+        &mut self,
+        plugin: &str,
+        params: &ReviewUpdateParams,
+        roots: &[Root],
+    ) -> Option<std::path::PathBuf> {
+        let id = params.review.0;
+        let own = self
+            .reviews
+            .store()
+            .sessions()
+            .iter()
+            .find(|s| s.id == id && s.plugin == plugin)?;
+        if own.list.is_some() && params.pull_request.is_some() {
+            return None;
+        }
+        let kept = self
+            .reviews
+            .plans
+            .get(&id)
+            .map(|kept| ReviewPullRequestPlan {
+                direct: false,
+                ..kept.clone()
+            });
+        let plan = params.pull_request.clone().or(kept);
+        match self.reviews.earlier_lookup(plugin, roots, plan.as_ref()) {
+            EarlierLookup::Pending(root) => Some(root),
+            EarlierLookup::Ready(_) => None,
+        }
+    }
+
+    /// Applies a completed background destination probe: updates the cache,
+    /// resumes any deferred `review/propose` or `review/update` RPCs for that
+    /// canonical root, and marks any matching pending finish ready to resume.
+    pub(crate) fn destination_found(&mut self, found: DestinationFound, editor: &mut EditorState) {
+        let root = found.root.clone();
+        self.reviews.destinations.complete(found);
+        let mut ready = Vec::new();
+        let mut remaining = Vec::new();
+        for item in self.deferred_reviews.drain(..) {
+            if item.root == root {
+                ready.push(item);
+            } else {
+                remaining.push(item);
+            }
+        }
+        self.deferred_reviews = remaining;
+        for item in ready {
+            let result = match item.kind {
+                DeferredReviewKind::Propose(params) => self
+                    .propose_review(&item.plugin, &params, editor, &item.roots)
+                    .map(|res| to_value(&res)),
+                DeferredReviewKind::Update(params) => self
+                    .update_review(&item.plugin, &params, editor, &item.roots)
+                    .map(|()| Value::Null),
+            };
+            item.reply.respond(result);
+        }
+    }
+
+    /// Cancels deferred review RPCs owned by `plugin` when it stops.
+    pub(super) fn drop_deferred_reviews(&mut self, plugin: &str) {
+        let mut kept = Vec::new();
+        for item in self.deferred_reviews.drain(..) {
+            if item.plugin == plugin {
+                item.reply.respond(Err(ResponseError::new(
+                    error_codes::REQUEST_CANCELLED,
+                    "plugin stopped",
+                )));
+            } else {
+                kept.push(item);
+            }
+        }
+        self.deferred_reviews = kept;
+    }
+
     /// Answers `method`, one of the `review/` ones.
     pub(super) fn serve_review(
         &mut self,

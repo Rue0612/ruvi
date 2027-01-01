@@ -73,3 +73,43 @@ fn a_description_over_githubs_limit_is_cut_at_a_line() {
     assert!(cut.ends_with(&format!("🦀{CUT_HERE}")));
     assert_eq!(fitted("x".repeat(most + 1)).chars().count(), most);
 }
+
+#[test]
+fn base_branch_prefers_origin_head_then_main_then_master_and_respects_insteadof() {
+    let world = World::new();
+    let project = world.dir.path().join("project");
+    world.git(
+        "project",
+        &["remote", "set-url", "origin", "gh:Rue0612/ruvi.git"],
+    );
+    world.git(
+        "project",
+        &["config", "url.https://github.com/.insteadOf", "gh:"],
+    );
+    let found = Destination::find(&project).unwrap();
+    assert_eq!(found.repository, "Rue0612/ruvi");
+    assert_eq!(found.base, "main");
+
+    // Fallback to `master` when neither `origin/HEAD` nor `origin/main` exists.
+    world.git("project", &["update-ref", "-d", "refs/remotes/origin/main"]);
+    world.git(
+        "project",
+        &["update-ref", "refs/remotes/origin/master", "HEAD"],
+    );
+    assert_eq!(Destination::find(&project).unwrap().base, "master");
+
+    // Explicit `origin/HEAD` overrides `master`.
+    world.git(
+        "project",
+        &["update-ref", "refs/remotes/origin/develop", "HEAD"],
+    );
+    world.git(
+        "project",
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/develop",
+        ],
+    );
+    assert_eq!(Destination::find(&project).unwrap().base, "develop");
+}

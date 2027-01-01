@@ -81,7 +81,7 @@ pub(crate) const GITHUB: &str = "git@github.com:o/r.git";
 
 impl Rig {
     fn command(&mut self, id: &str, args: &str) -> ReviewCommand {
-        self.ui.review_command(id, args, &mut self.editor)
+        self.run_command(id, args)
     }
 
     pub(crate) fn asked(&mut self, id: &str, args: &str) -> (ReviewAt, PullRequest) {
@@ -220,23 +220,6 @@ pub(crate) fn a_pull_request() -> PullRequest {
 impl Rig {
     fn roots(&self) -> Vec<Root> {
         vec![Root::at_real(self.dir.path().canonicalize().unwrap())]
-    }
-
-    fn propose(&mut self, plugin: &str, params: Value) -> Result<u64, ResponseError> {
-        let params: ReviewProposeParams = serde_json::from_value(params).unwrap();
-        let roots = self.roots();
-        let result = self
-            .ui
-            .propose_review(plugin, &params, &mut self.editor, &roots)?;
-        self.review = result.review.0;
-        Ok(self.review)
-    }
-
-    fn update(&mut self, params: Value) -> Result<(), ResponseError> {
-        let params: ReviewUpdateParams = serde_json::from_value(params).unwrap();
-        let roots = self.roots();
-        self.ui
-            .update_review("agent", &params, &mut self.editor, &roots)
     }
 
     /// Accepts all of the last review and shows it.

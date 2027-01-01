@@ -15,7 +15,7 @@ use super::host_ui::{PluginUi, not_applied};
 use super::review::PluginReviews;
 use super::review_actions::{ReviewAt, Tally, at};
 use super::review_opener::Then;
-use super::review_pull::PullRequest;
+use super::review_pull::{PullLookup, PullRequest};
 use super::review_runs::{ATTRIBUTES_NAME, MANIFEST_NAME, unread_files};
 
 /// Before the reason why a review has to be read.
@@ -51,6 +51,13 @@ impl PluginReviews {
     }
 }
 
+/// Outcome when checking whether an unread review may go directly to GitHub.
+enum UnreadError {
+    /// Destination probe is still running; retry once it completes.
+    Pending,
+    /// Why it has to be read, for the user.
+    Read(String),
+}
 /// What comes of a plugin that asks for the direct way.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Direct {
@@ -110,54 +117,67 @@ impl PluginUi {
                 self.reviews.plans.get_mut(&id)?.direct = true;
                 return None;
             }
+            Err(UnreadError::Pending) => {
+                // Destination probe is in flight: retry once it finishes.
+                self.reviews.direct.asked.remove(&id);
+                self.reviews.plans.get_mut(&id)?.direct = true;
+                return None;
+            }
             Ok(pull) => Direct::Ask(review, Box::new(pull)),
-            Err(why) => Direct::Read(format!("{READ_IT}: {why}")),
+            Err(UnreadError::Read(why)) => Direct::Read(format!("{READ_IT}: {why}")),
         })
     }
 
     /// The pull request with all of review `id`, which nobody read.
     ///
     /// # Errors
-    /// Why it has to be read, for the user.
-    fn unread_pull(&mut self, id: u64, editor: &EditorState) -> Result<PullRequest, String> {
-        let no_pull = || NO_PULL_REQUEST.to_owned();
+    /// Why it has to be read, for the user, or [`UnreadError::Pending`] while
+    /// the background destination probe runs.
+    fn unread_pull(&mut self, id: u64, editor: &EditorState) -> Result<PullRequest, UnreadError> {
+        let no_pull = || UnreadError::Read(NO_PULL_REQUEST.to_owned());
         let mut sessions = self.reviews.store().sessions().iter();
         let session = sessions.find(|s| s.id == id).ok_or_else(no_pull)?;
         if !self.reviews.direct.listed.contains(&session.plugin) {
             let plugin = &session.plugin;
-            return Err(format!("`direct_pull_requests` doesn't name {plugin}"));
+            return Err(UnreadError::Read(format!(
+                "`direct_pull_requests` doesn't name {plugin}"
+            )));
         }
         if !session.files.iter().all(ReviewFile::is_as_proposed) {
-            return Err(USER_CHANGED.to_owned());
+            return Err(UnreadError::Read(USER_CHANGED.to_owned()));
         }
         let all = all_accepted(session);
-        let mut pull = self.pull_request_of(&all).ok_or_else(no_pull)?;
+        let mut pull = match self.pull_request_of_lookup(&all) {
+            PullLookup::Ready(Some(pull)) => *pull,
+            PullLookup::Ready(None) => return Err(no_pull()),
+            PullLookup::Pending(_) => return Err(UnreadError::Pending),
+        };
         if pull.brings_newest {
-            return Err(BRINGS_NEWEST.to_owned());
+            return Err(UnreadError::Read(BRINGS_NEWEST.to_owned()));
         }
         // The folder lacks those files, so nobody here knows what they say.
         if let Some(earlier) = &pull.continued {
             let mut sent = EARLIER.iter();
             if let Some((_, why)) = sent.find(|(name, _)| earlier.changes_any(name)) {
-                return Err((*why).to_owned());
+                return Err(UnreadError::Read((*why).to_owned()));
             }
         }
-        let unread = unread_files(session, pull.to.root());
+        let unread = unread_files(&all, pull.to.root());
         if let Some(first) = unread.files.first() {
             let more = match unread.files.len() - 1 {
                 0 => String::new(),
                 more => format!(", and {more} more"),
             };
             let path = sanitize_line(&first.path);
-            return Err(format!("{path} {}{more}", first.when));
+            return Err(UnreadError::Read(format!("{path} {}{more}", first.when)));
         }
         if !unread.is_sure {
-            return Err(UNSURE.to_owned());
+            return Err(UnreadError::Read(UNSURE.to_owned()));
         }
         if pull.continued.is_none()
             && let Some(why) = self.reviews.blocked(id, editor)
         {
-            return Err(not_applied(&why));
+            return Err(UnreadError::Read(not_applied(&why)));
         }
         pull.unread = true;
         Ok(pull)

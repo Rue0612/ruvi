@@ -97,3 +97,62 @@ fn a_file_of_the_pull_request_from_the_users_files_brings_the_base() {
     assert_eq!(from, [false, true, true]);
     assert_eq!(sending.changes[0].before, BEFORE);
 }
+
+impl Rig {
+    pub(crate) fn pump_destinations(&mut self) {
+        for probe in self.ui.take_destination_probes() {
+            let found = probe.run();
+            self.ui.destination_found(found, &mut self.editor);
+        }
+    }
+
+    pub(super) fn run_command(&mut self, id: &str, args: &str) -> ReviewCommand {
+        let cmd = self.ui.review_command(id, args, &mut self.editor);
+        if self.ui.reviews.destinations.in_flight_count() > 0 {
+            self.pump_destinations();
+            if let Some(resumed) = self.ui.resume_finish(&mut self.editor) {
+                return resumed;
+            }
+        }
+        cmd
+    }
+
+    pub(super) fn warm_earlier(
+        &mut self,
+        plugin: &str,
+        roots: &[Root],
+        plan: Option<&ReviewPullRequestPlan>,
+    ) {
+        if let EarlierLookup::Pending(_) = self.ui.reviews.earlier_lookup(plugin, roots, plan) {
+            self.pump_destinations();
+        }
+    }
+
+    pub(super) fn propose(&mut self, plugin: &str, params: Value) -> Result<u64, ResponseError> {
+        let params: ReviewProposeParams = serde_json::from_value(params).unwrap();
+        let roots = self.roots();
+        self.warm_earlier(plugin, &roots, params.pull_request.as_ref());
+        let result = self
+            .ui
+            .propose_review(plugin, &params, &mut self.editor, &roots)?;
+        self.pump_destinations();
+        self.review = result.review.0;
+        Ok(self.review)
+    }
+
+    pub(super) fn update(&mut self, params: Value) -> Result<(), ResponseError> {
+        let params: ReviewUpdateParams = serde_json::from_value(params).unwrap();
+        let roots = self.roots();
+        let kept = self.ui.reviews.plans.get(&params.review.0).cloned();
+        self.warm_earlier(
+            "agent",
+            &roots,
+            params.pull_request.as_ref().or(kept.as_ref()),
+        );
+        let res = self
+            .ui
+            .update_review("agent", &params, &mut self.editor, &roots);
+        self.pump_destinations();
+        res
+    }
+}

@@ -87,6 +87,7 @@ pub(crate) fn run_command(
     }
     note_saved(editor, services, config);
     tell_trashed(modal, services);
+    review_pull::spawn_probes(services);
 }
 
 /// Asks about the end of a review, as `command` says.
@@ -124,12 +125,13 @@ pub(super) fn ask_finish(
 }
 
 /// Goes on with the end of a review that waited for a plugin to say how its
-/// earlier pull request stands, when a question may open. Returns whether the
-/// screen changed.
+/// earlier pull request stands or for a background destination probe, when a
+/// question may open. Returns whether the screen changed.
 pub(crate) fn resume(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
+    config: Option<&RuviConfig>,
 ) -> bool {
     if !super::questions::may_open(editor, modal, services) {
         return false;
@@ -143,9 +145,16 @@ pub(crate) fn resume(
     // It said that it waits.
     modal.set_status_message(None);
     match command {
-        ReviewCommand::Done(message) => modal.set_status_message(message),
+        ReviewCommand::Done(message) => {
+            modal.set_status_message(message);
+            if let Some(config) = config {
+                note_saved(editor, services, config);
+            }
+            tell_trashed(modal, services);
+        }
         finish => ask_finish(finish, editor, modal, services),
     }
+    review_pull::spawn_probes(services);
     true
 }
 

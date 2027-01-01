@@ -22,6 +22,7 @@ use super::map_owners::names;
 use super::map_review::leave_ended_map;
 use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reasons};
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
+pub(super) use super::review_destination::{CacheLookup, EarlierLookup, PullLookup};
 use super::review_direct::all_accepted;
 use super::review_opener::OpenedBy;
 use super::review_text::PullText;
@@ -95,7 +96,7 @@ impl Sending {
     }
 }
 
-fn accepted(session: &ReviewSession) -> impl Iterator<Item = &ReviewFile> {
+pub(super) fn accepted(session: &ReviewSession) -> impl Iterator<Item = &ReviewFile> {
     session.files.iter().filter(|file| file.hunk_counts().0 > 0)
 }
 
@@ -131,9 +132,9 @@ fn pull_of(
     session: &ReviewSession,
     text: Option<&PullText>,
     plan: &ReviewPullRequestPlan,
+    to: Destination,
 ) -> Option<PullRequest> {
     accepted(session).next()?;
-    let to = Destination::find(&session.root)?;
     // Text without a file of the project has no place in a commit.
     let sendable = |file: &ReviewFile| {
         (file.disk.is_some() || file.deletes() || file.given_base) && to.holds(&file.path)
@@ -221,14 +222,26 @@ impl PluginReviews {
         self.plans.retain(|id, _| open(id));
         self.direct.asked.retain(open);
         self.openers.keep_only(open);
+        self.destinations.keep_only_open(open);
     }
 
-    /// Keeps what its plugin said of the pull request of review `id`.
+    /// Keeps what its plugin said of the pull request of review `id`, and
+    /// pre-resolves its destination in the background when pull requests are
+    /// enabled.
     pub(super) fn plan(&mut self, id: u64, plan: Option<&ReviewPullRequestPlan>) {
         self.forget_ended();
         self.openers.forget(id);
         if let Some(plan) = plan {
             self.plans.insert(id, plan.clone());
+        }
+        if self.pull_requests
+            && plan.is_none_or(|p| p.offer)
+            && let Some(session) = self.store.sessions().iter().find(|s| s.id == id)
+            && !session.read_only
+            && session.list.is_none()
+        {
+            let root = session.root.clone();
+            self.destinations.prefetch(&root);
         }
     }
 
@@ -240,21 +253,21 @@ impl PluginReviews {
         (same && is_own_branch(&sent.branch)).then_some(sent)
     }
 
-    /// The pull request that `plugin` continues with a review in `roots`.
-    ///
-    /// # Errors
-    /// `PULL_REQUEST_REFUSED` when it continues one that it can't.
-    pub(super) fn earlier(
-        &self,
+    /// Non-blocking lookup of the pull request that `plugin` continues with a
+    /// review in `roots`. Returns [`EarlierLookup::Pending`] on a destination
+    /// cache miss and enqueues a deduplicated background probe.
+    pub(super) fn earlier_lookup(
+        &mut self,
         plugin: &str,
         roots: &[Root],
         plan: Option<&ReviewPullRequestPlan>,
-    ) -> Result<Option<Earlier>, ResponseError> {
+    ) -> EarlierLookup {
         let planned = plan.filter(|plan| plan.offer);
         let Some(earlier) = planned.and_then(|plan| plan.continues.as_ref()) else {
-            return Ok(None);
+            return EarlierLookup::Ready(Ok(None));
         };
-        let refused = |why: &str| Err(ResponseError::new(PULL_REQUEST_REFUSED, why));
+        let refused =
+            |why: &str| EarlierLookup::Ready(Err(ResponseError::new(PULL_REQUEST_REFUSED, why)));
         if !self.pull_requests {
             return refused("the user turned pull requests off");
         }
@@ -262,12 +275,37 @@ impl PluginReviews {
         let Some(sent) = self.sent(plugin, earlier) else {
             return refused("Ruvi didn't send this commit for this plugin");
         };
-        let project = roots.first().map(Root::real);
-        match project.and_then(Destination::find) {
-            Some(to) if self.serves(&to) && to.repository == sent.repository => {
-                Ok(Some(Earlier { to, sent }))
+        let Some(project) = roots.first().map(Root::real) else {
+            return refused("the project is not where the pull request is");
+        };
+        match self.destinations.get(project) {
+            CacheLookup::Hit(to) if self.serves(&to) && to.repository == sent.repository => {
+                EarlierLookup::Ready(Ok(Some(Box::new(Earlier { to: *to, sent }))))
             }
-            _ => refused("the project is not where the pull request is"),
+            CacheLookup::Hit(_) | CacheLookup::Absent => {
+                refused("the project is not where the pull request is")
+            }
+            CacheLookup::Miss => EarlierLookup::Pending(self.destinations.request_probe(project)),
+        }
+    }
+
+    /// The pull request that `plugin` continues with a review in `roots`, using
+    /// the cached destination.
+    ///
+    /// # Errors
+    /// `PULL_REQUEST_REFUSED` when it continues one that it can't.
+    pub(super) fn earlier(
+        &mut self,
+        plugin: &str,
+        roots: &[Root],
+        plan: Option<&ReviewPullRequestPlan>,
+    ) -> Result<Option<Earlier>, ResponseError> {
+        match self.earlier_lookup(plugin, roots, plan) {
+            EarlierLookup::Ready(result) => result.map(|earlier| earlier.map(|e| *e)),
+            EarlierLookup::Pending(_) => Err(ResponseError::new(
+                PULL_REQUEST_REFUSED,
+                "the project is not where the pull request is",
+            )),
         }
     }
 
@@ -323,27 +361,21 @@ impl PluginUi {
         sent.then(|| ReviewCommand::Done(Some(IS_BEING_SENT.to_owned())))
     }
 
-    /// The pull request that review `id` can become (`review_pull_request`).
-    pub(super) fn pull_request(&self, id: u64) -> Option<PullRequest> {
-        let mut sessions = self.reviews.store().sessions().iter();
-        self.pull_request_of(sessions.find(|s| s.id == id)?)
-    }
-
-    /// The pull request that `session` can become with the answers it has.
-    pub(super) fn pull_request_of(&self, session: &ReviewSession) -> Option<PullRequest> {
-        if !self.reviews.pull_requests || session.read_only {
+    /// Builds the pull request for `session` given a resolved `Destination`.
+    pub(super) fn pull_request_with(
+        &self,
+        session: &ReviewSession,
+        to: Destination,
+    ) -> Option<PullRequest> {
+        if !self.reviews.pull_requests || session.read_only || session.list.is_some() {
             return None;
         }
         let id = session.id;
-        // Its files are the plugin's own, and not code.
-        if session.list.is_some() {
-            return None;
-        }
         let planned = self.reviews.plans.get(&id).cloned().unwrap_or_default();
         if !planned.offer {
             return None;
         }
-        let mut pull = pull_of(session, self.reviews.texts.get(&id), &planned)?;
+        let mut pull = pull_of(session, self.reviews.texts.get(&id), &planned, to)?;
         if !self.reviews.serves(&pull.to) {
             return None;
         }

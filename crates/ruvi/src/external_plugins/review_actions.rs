@@ -9,8 +9,9 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use super::host_ui::{PluginUi, not_applied};
 use super::pull_read::ReadingEnd;
 use super::review::{going_files, unsaved_files};
+use super::review_destination::CHECKING_DESTINATION;
 use super::review_list::LeftOut;
-use super::review_pull::PullRequest;
+use super::review_pull::{PullLookup, PullRequest};
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -258,7 +259,24 @@ impl PluginUi {
         }
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
-        let pull = self.pull_request(review).map(Box::new);
+        let pull = match self.pull_request_lookup(review) {
+            PullLookup::Ready(pull) => pull,
+            PullLookup::Pending(root) => {
+                if let Some(session) = self
+                    .reviews
+                    .store()
+                    .sessions()
+                    .iter()
+                    .find(|s| s.id == review)
+                {
+                    let review_at = at(session);
+                    self.reviews
+                        .destinations
+                        .set_pending_finish(review_at, root, after_last);
+                }
+                return ReviewCommand::Done(Some(CHECKING_DESTINATION.to_owned()));
+            }
+        };
         if let Some(pull) = &pull
             && let Some(wait) = self.wait_for_standing(review, pull, after_last)
         {

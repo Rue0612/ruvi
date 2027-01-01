@@ -240,14 +240,29 @@ impl PluginUi {
         waits.then(|| ReviewCommand::Done(Some(ASKING.to_owned())))
     }
 
-    /// Goes on with the end of a review that waited for the plugin. `None`
-    /// when there is none, or the user left that review meanwhile.
+    /// Goes on with the end of a review that waited for a plugin or a
+    /// background destination probe. `None` when there is none, the review
+    /// changed meanwhile, or the user left that review.
     pub(crate) fn resume_finish(&mut self, editor: &mut EditorState) -> Option<ReviewCommand> {
-        let (review, after_last) = self.reviews.openers.resumed.take()?;
-        if !self.is_viewing(review, editor) || self.reviews.is_being_sent(review) {
+        if let Some((review, after_last)) = self.reviews.openers.resumed.take() {
+            if !self.is_viewing(review, editor) || self.reviews.is_being_sent(review) {
+                return None;
+            }
+            let mut command = self.ask_again(review, editor, after_last);
+            if let ReviewCommand::ConfirmFinish { by_itself, .. } = &mut command {
+                *by_itself = true;
+            }
+            return Some(command);
+        }
+        let pending = self.reviews.destinations.take_resumed_finish()?;
+        let _ = self.sync_reviews(editor);
+        if !self.is_current(pending.review)
+            || !self.is_viewing(pending.review.id(), editor)
+            || self.reviews.is_being_sent(pending.review.id())
+        {
             return None;
         }
-        let mut command = self.ask_again(review, editor, after_last);
+        let mut command = self.ask_again(pending.review.id(), editor, pending.after_last);
         if let ReviewCommand::ConfirmFinish { by_itself, .. } = &mut command {
             *by_itself = true;
         }
