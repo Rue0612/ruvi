@@ -52,7 +52,7 @@ Ruvi keeps the last 500 messages, except questions.
 
 `:` opens a popup with matching commands, built-in ones first, then plugin ones (`:help plugin-commands`). The match is fuzzy; exact and prefix matches come first. It also completes:
 
-- files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (`~/` works; hidden files after a leading `.`)
+- files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit`, `:saveas`, `:r` (`~/` works; hidden files after a leading `.`)
 - open files for `:b`
 - `:help` tags, `:set` options, and commands after `:confirm`
 - arguments of plugin commands (`:help plugin-completion`)
