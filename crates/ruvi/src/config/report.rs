@@ -4,6 +4,7 @@
 //! only a line in the log). The editor shows [`describe`]'s text on its
 //! message line at startup, so the user sees where the file is wrong.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -213,9 +214,31 @@ pub(super) fn recover_with_table(
     let Ok(cfg) = valid.clone().try_into::<RuviConfig>() else {
         return (RuviConfig::default(), describe(raw, err, DROPPED_ALL), None);
     };
+    let position = err.span().map(|span| span.start);
+    let position = grouped_key_position(raw, err, &bad).or(position);
     let names: Vec<_> = bad.keys().map(String::as_str).collect();
     let note = format!("ignored `{}`, rest applied", names.join("`, `"));
-    (cfg, describe(raw, err, &note), Some(valid))
+    (cfg, describe_at(raw, err, position, &note), Some(valid))
+}
+
+/// Where the value of the key that `err` is about starts, when `err` itself
+/// doesn't know: serde reads the keys of a `#[serde(flatten)]` group without
+/// their positions, and the error then points at nothing, at the start of the file.
+fn grouped_key_position(raw: &str, err: &toml::de::Error, bad: &toml::Table) -> Option<usize> {
+    if err.span().is_some_and(|span| !span.is_empty()) {
+        return None;
+    }
+    let positions: BTreeMap<String, toml::Spanned<toml::Value>> = toml::from_str(raw).ok()?;
+    bad.iter()
+        .filter(|(key, value)| {
+            let single = toml::Table::from_iter([((*key).clone(), (*value).clone())]);
+            single
+                .try_into::<RuviConfig>()
+                .is_err_and(|own| own.message() == err.message())
+        })
+        .filter_map(|(key, _)| positions.get(key))
+        .map(|value| value.span().start)
+        .min()
 }
 
 /// Builds the config from the valid top-level sections of `raw` (see [`recover_with_table`]).
@@ -239,7 +262,12 @@ const SERVICE_HINT: &str = "`service` is not a word of `allow`: use a [plugin.<n
 
 /// One line for the message bar: `config.toml:LINE:COL: reason (outcome)`.
 fn describe(raw: &str, err: &toml::de::Error, outcome: &str) -> String {
-    let position = err.span().map(|span| line_col(raw, span.start));
+    describe_at(raw, err, err.span().map(|span| span.start), outcome)
+}
+
+/// Like [`describe`], for an error at byte `offset` of `raw`.
+fn describe_at(raw: &str, err: &toml::de::Error, offset: Option<usize>, outcome: &str) -> String {
+    let position = offset.map(|offset| line_col(raw, offset));
     let mut reason = err.message().lines().next().unwrap_or_default();
     if reason.starts_with(SERVICE_WORD) {
         reason = SERVICE_HINT;
@@ -279,6 +307,33 @@ mod tests {
         let raw = "number = true\n\nscrolloff = \"many\"\n";
         let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
         assert!(recover(raw, &err).1.starts_with("config.toml:3:"));
+    }
+
+    /// Keys that the program groups (`serde(flatten)`) are reported at their line too.
+    #[test]
+    fn grouped_keys_name_their_line() {
+        for key in [
+            "inlay_hints",
+            "server_colors",
+            "review_pull_request",
+            "direct_pull_requests",
+        ] {
+            let raw = format!("number = true\n# é\n{key} = 3\n\n[format]\non_save = true\n");
+            let err = toml::from_str::<RuviConfig>(&raw).unwrap_err();
+            let text = recover(&raw, &err).1;
+            let position = format!("config.toml:3:{}:", key.len() + " = ".len() + FIRST);
+            assert!(text.starts_with(&position), "{text}");
+        }
+    }
+
+    /// With two wrong grouped keys, the line is the one of the key that the reason is about.
+    #[test]
+    fn the_line_belongs_to_the_reason() {
+        let raw = "direct_pull_requests = 3\ninlay_hints = 3\n";
+        let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
+        let text = recover(raw, &err).1;
+        let reason = "config.toml:2:15: invalid type: integer `3`, expected a boolean";
+        assert!(text.starts_with(reason), "{text}");
     }
 
     #[test]
