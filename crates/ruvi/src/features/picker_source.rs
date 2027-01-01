@@ -12,6 +12,7 @@ use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
 use crate::features::file_preview::Subject;
+use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
 
 /// What the list area shows when there are no rows to draw.
@@ -137,4 +138,126 @@ pub(crate) struct Row<'a> {
     pub(crate) spans: Vec<Span<'a>>,
     /// Kept whole at the right edge; `spans` are cut before it.
     pub(crate) right: Option<Span<'a>>,
+}
+
+/// Turns `text` into one [`Span`] per character: [`Role::Match`] where
+/// `query` matched and `base_role(byte_offset)` everywhere else.
+pub(crate) fn highlight_spans_with<'a>(
+    text: &'a str,
+    query: &str,
+    ranker: &mut Ranker,
+    mut base_role: impl FnMut(usize) -> Role,
+) -> Vec<Span<'a>> {
+    let matched = ranker.match_positions(text, query);
+    text.char_indices()
+        .enumerate()
+        .map(|(i, (byte, ch))| {
+            let role = if matched.binary_search(&i).is_ok() {
+                Role::Match
+            } else {
+                base_role(byte)
+            };
+            Span::new(&text[byte..byte + ch.len_utf8()], role)
+        })
+        .collect()
+}
+
+/// Turns `text` into one [`Span`] per character: [`Role::Match`] where
+/// `query` matched and [`Role::Text`] everywhere else.
+pub(crate) fn highlight_spans<'a>(
+    text: &'a str,
+    query: &str,
+    ranker: &mut Ranker,
+) -> Vec<Span<'a>> {
+    highlight_spans_with(text, query, ranker, |_| Role::Text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs<'a>(spans: &'a [Span<'a>]) -> Vec<(&'a str, Role)> {
+        spans.iter().map(|s| (s.text.as_ref(), s.role)).collect()
+    }
+
+    #[test]
+    fn empty_query_uses_base_role_for_every_char() {
+        let mut ranker = Ranker::new();
+        let spans = highlight_spans("abc", "", &mut ranker);
+        assert_eq!(
+            pairs(&spans),
+            vec![("a", Role::Text), ("b", Role::Text), ("c", Role::Text)]
+        );
+    }
+
+    #[test]
+    fn partial_match_highlights_only_matched_chars() {
+        let mut ranker = Ranker::new();
+        let spans = highlight_spans("main.rs", "mr", &mut ranker);
+        assert_eq!(
+            pairs(&spans),
+            vec![
+                ("m", Role::Match),
+                ("a", Role::Text),
+                ("i", Role::Text),
+                ("n", Role::Text),
+                (".", Role::Text),
+                ("r", Role::Match),
+                ("s", Role::Text),
+            ]
+        );
+    }
+
+    #[test]
+    fn multibyte_utf8_preserves_char_slices_and_byte_offsets() {
+        let mut ranker = Ranker::new();
+        let text = "目录/αβ";
+        let name_start = text.rfind('/').map_or(0, |i| i + 1);
+        let spans = highlight_spans_with(text, "β", &mut ranker, |byte| {
+            if byte >= name_start {
+                Role::Text
+            } else {
+                Role::Muted
+            }
+        });
+        assert_eq!(
+            pairs(&spans),
+            vec![
+                ("目", Role::Muted),
+                ("录", Role::Muted),
+                ("/", Role::Muted),
+                ("α", Role::Text),
+                ("β", Role::Match),
+            ]
+        );
+    }
+
+    #[test]
+    fn dynamic_base_role_overridden_by_match() {
+        let mut ranker = Ranker::new();
+        let text = "src/lib.rs";
+        let name_start = text.rfind('/').map_or(0, |i| i + 1);
+        let spans = highlight_spans_with(text, "sl", &mut ranker, |byte| {
+            if byte >= name_start {
+                Role::Text
+            } else {
+                Role::Muted
+            }
+        });
+        assert_eq!(
+            pairs(&spans),
+            vec![
+                ("s", Role::Match),
+                ("r", Role::Muted),
+                ("c", Role::Muted),
+                ("/", Role::Muted),
+                ("l", Role::Match),
+                ("i", Role::Text),
+                ("b", Role::Text),
+                (".", Role::Text),
+                ("r", Role::Text),
+                ("s", Role::Text),
+            ]
+        );
+    }
 }

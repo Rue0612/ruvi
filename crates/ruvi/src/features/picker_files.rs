@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::Picker;
-use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of, highlight_spans_with};
 use crate::features::file_preview::Subject;
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
@@ -87,15 +87,13 @@ pub(super) fn path_spans<'a>(
     if have_nerd_font {
         spans.push(Span::file_icon(&file[name_start..]));
     }
-    let matched = ranker.match_positions(file, query);
-    for (char_idx, (byte, ch)) in file.char_indices().enumerate() {
-        let role = match (matched.binary_search(&char_idx).is_ok(), byte >= name_start) {
-            (true, _) => Role::Match,
-            (false, true) => Role::Text,
-            (false, false) => Role::Muted,
-        };
-        spans.push(Span::new(&file[byte..byte + ch.len_utf8()], role));
-    }
+    spans.extend(highlight_spans_with(file, query, ranker, |byte| {
+        if byte >= name_start {
+            Role::Text
+        } else {
+            Role::Muted
+        }
+    }));
     spans
 }
 
