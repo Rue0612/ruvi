@@ -18,5 +18,5 @@ Accepted, 2026-12-29
 
 **Rejected:**
 - The plugin draws it with `ui/open`: it would need `project-read` to know the repository, couldn't show what was read, and Ruvi would take from it a request to open any pull request.
-- Ruvi asks GitHub: it would hold the token and go to the network by itself (0086).
+- Ruvi asks GitHub: it would hold the token and go to the network by itself (0122).
 - Ask again every few minutes: network use that the user didn't ask for, and few questions an hour are allowed without a sign-in.
