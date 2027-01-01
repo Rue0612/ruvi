@@ -85,13 +85,15 @@ pub use self::packages::{
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::pull_request::{
     MAX_LISTED_PULLS, PullRequestInfo, PullRequestListParams, PullRequestListResult,
+    PullRequestOpenParams, PullRequestOpenResult, PullRequestState, PullRequestStateParams,
+    PullRequestStateResult,
 };
 pub use self::review::{
     MAX_LIST_NAME, RejectionReason, ReviewAppliedFile, ReviewBase, ReviewBodyPart,
     ReviewBodyTarget, ReviewContinues, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewPullRequest,
-    ReviewPullRequestPlan, ReviewResolvedParams, ReviewSide, ReviewUndoneFile, ReviewUndoneParams,
-    ReviewUpdateParams,
+    ReviewPullRequestParams, ReviewPullRequestPlan, ReviewResolvedParams, ReviewSide,
+    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
+use super::standing::Standing;
 use crate::persistence::create_private_dir;
 
 /// Where the system gives random bytes.
@@ -33,6 +34,8 @@ pub struct Continued {
     pub branch: String,
     /// The last commit that was sent there.
     pub commit: String,
+    /// What GitHub said of it. It is not part of the ticket.
+    pub standing: Standing,
     /// The hash of each text that was accepted, or [`DELETED`], by its path
     /// in the repository.
     texts: BTreeMap<String, String>,
@@ -46,6 +49,7 @@ impl Continued {
             repository,
             branch,
             commit,
+            standing: Standing::Open,
             texts: BTreeMap::new(),
         }
     }
@@ -56,6 +60,7 @@ impl Continued {
         Self {
             branch,
             commit,
+            standing: Standing::Open,
             ..self
         }
     }
@@ -113,6 +118,7 @@ impl Continued {
             repository,
             branch,
             commit,
+            standing: Standing::Open,
             texts: lines.map(text).collect::<Option<_>>()?,
         })
     }

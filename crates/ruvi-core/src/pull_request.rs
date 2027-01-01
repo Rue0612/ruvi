@@ -17,6 +17,7 @@ mod join;
 mod newest;
 mod project;
 mod settings;
+mod standing;
 mod ticket;
 
 pub use code::{CodeChange, CodeFile, PullRequestCode, PullRequestText, page_of};
@@ -25,6 +26,7 @@ use git::Scratch;
 use project::{check_filters, is_ignored, project_git};
 pub use settings::Identity;
 use settings::Settings;
+pub use standing::Standing;
 pub use ticket::{Continued, Tickets};
 
 /// The remote that gets the branch.
@@ -164,7 +166,8 @@ impl Destination {
 
     /// Commits `changes` on the newest [`Self::base`] and pushes them to a new
     /// branch named after `title`, or adds them to the branch of `continued`
-    /// while that is not merged. A change of a file that is in there already,
+    /// while that is not merged. When it was closed, the new branch starts
+    /// from what was sent there before. A change of a file that is in there already,
     /// but was made on the user's file, brings the newest base branch too.
     /// Takes as long as the network does.
     ///
@@ -181,14 +184,23 @@ impl Destination {
         let deadline = Instant::now() + SEND_LIMIT;
         let scratch = Scratch::new(&self.address, &settings, continued.is_some(), deadline)?;
         let newest = scratch.fetch(&format!("refs/heads/{}", self.base))?;
-        let open = continued
-            .map(|earlier| self.still_open(&scratch, earlier, &newest))
-            .transpose()?
-            .flatten();
-        let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
+        let open = match continued {
+            Some(earlier) if earlier.standing == Standing::Open => {
+                self.still_open(&scratch, earlier, &newest)?
+            }
+            _ => None,
+        };
+        let closed = match continued {
+            Some(earlier) if earlier.standing == Standing::Closed => {
+                scratch.not_in(earlier, &newest)?
+            }
+            _ => None,
+        };
+        let tip = open.as_ref().map(|(_, tip)| tip).or(closed.as_ref());
+        let start = tip.unwrap_or(&newest);
         let solving = continued.filter(|earlier| {
             let mut solved = changes.iter().zip(&paths);
-            open.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
+            tip.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
         });
         let there = if let Some(earlier) = solving {
             scratch.join_newest(earlier, (start, &newest), changes, &paths)?
@@ -252,11 +264,8 @@ impl Destination {
         earlier: &Continued,
         newest: &str,
     ) -> Result<Option<(String, String)>, String> {
-        let Continued { branch, commit, .. } = earlier;
-        // Nothing but a commit may get to Git.
-        if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.is_empty() {
-            return Err("the last commit of the pull request is not known".to_owned());
-        }
+        let Continued { branch, .. } = earlier;
+        let commit = earlier.known_commit()?;
         let there = scratch.branches(branch)?.contains_key(branch);
         let tip = there
             .then(|| scratch.fetch(&format!("refs/heads/{branch}")))

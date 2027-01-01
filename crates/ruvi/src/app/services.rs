@@ -178,6 +178,7 @@ pub(crate) fn externals_tick(
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
     redraw |= app::review_direct::tick(editor, modal, services);
+    redraw |= app::review::resume(editor, modal, services);
     if let Some(externals) = services.externals.as_mut() {
         redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }

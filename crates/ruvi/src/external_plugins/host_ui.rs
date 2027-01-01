@@ -113,6 +113,8 @@ pub struct PluginUi {
     pub(crate) pulls: PullLists,
     /// `review/resolved` notifications waiting to be sent.
     pub(super) resolved: Vec<ResolvedReview>,
+    /// `review/pull-request` notifications, which come after those.
+    pub(super) opened: Vec<Notice>,
     /// Where the cursor was when anchors were last looked up.
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
@@ -466,6 +468,7 @@ impl PluginUi {
             method: methods::REVIEW_RESOLVED,
             params: to_value(&r.params),
         });
+        let reviews = reviews.chain(self.opened.drain(..));
         let home = self.home.take_outgoing().into_iter().map(|closed| Notice {
             plugin: closed.plugin,
             method: methods::UI_CLOSED,

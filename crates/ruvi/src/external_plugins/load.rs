@@ -193,6 +193,9 @@ impl Externals {
             if grants.granted.contains(&Capability::ProjectRead) {
                 self.project_readers.insert(spec.name.clone());
             }
+            if grants.granted.contains(&Capability::PullRequests) {
+                self.ui.reviews.openers.plugins.insert(spec.name.clone());
+            }
             self.host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),

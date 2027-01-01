@@ -3,15 +3,20 @@
 //! stopping the editor.
 
 use ruvi_core::overlays::DialogChoice;
-use ruvi_core::pull_request::{Identity, branch_for};
+use ruvi_core::pull_request::{Identity, Standing, branch_for};
 
 use super::dialog::DialogResolution;
 use super::review::Body;
 use crate::external_plugins::ReviewAt;
 use crate::external_plugins::browser;
-use crate::external_plugins::confirm::sanitize_line;
+use crate::external_plugins::review_opener::OpenedBy;
 use crate::external_plugins::review_pull::{PullRequest, SendEnd};
 use crate::*;
+
+/// Said of an earlier pull request that gets nothing more.
+const MERGED: &str = "The earlier pull request was merged, so this is a new one.";
+const CLOSED: &str =
+    "The earlier pull request was closed. This is a new one, with its changes too.";
 
 /// An answer to the question about a review that can become a pull request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,13 +70,26 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
     let source = source.map(|from| format!(" (this project gets its code from {from})"));
     let source = source.unwrap_or_default();
     body.say(format!("To: github.com/{}{source}", to.repository));
-    body.say(match &pull.continued {
+    body.say(match pull.adds_to() {
         None => format!("Branch: {} into {base}", branch_for(&pull.title)),
         Some(earlier) => format!(
             "Adds to: {} into {base} (if merged: a new branch)",
             earlier.branch
         ),
     });
+    match pull.continued.as_ref().map(|earlier| earlier.standing) {
+        Some(Standing::Merged) => body.say(MERGED),
+        Some(Standing::Closed) => body.say(CLOSED),
+        Some(Standing::Open) | None => {}
+    }
+    match &pull.opened_by {
+        OpenedBy::User => {}
+        OpenedBy::Plugin(plugin) => body.say(format!("Opened by: {plugin}")),
+        OpenedBy::AnyOf(plugins) => {
+            body.say("Opened by: you, on GitHub's page. More than one plugin could:");
+            body.list(plugins.iter().cloned());
+        }
+    }
     if pull.brings_newest {
         body.say(format!(
             "Brings the newest code of {base} into that branch."
@@ -88,15 +106,32 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
     body.list(pull.files.iter().cloned());
     body.say("Title:");
     body.list([pull.title.clone()]);
-    if !pull.body.is_empty() {
-        body.say("The plugin also wrote a description: GitHub's page shows it.");
-    }
+    describe_text(pull, body);
     body.say("A pull request leaves your files and your branch as they are.");
+}
+
+/// Adds the description to `body`: whole when nobody shows it again before it
+/// is on GitHub.
+fn describe_text(pull: &PullRequest, body: &mut Body) {
+    if pull.body.is_empty() {
+        return;
+    }
+    if !matches!(pull.opened_by, OpenedBy::Plugin(_)) {
+        body.say("The plugin also wrote a description: GitHub's page shows it.");
+        return;
+    }
+    body.say(if pull.adds_to().is_some() {
+        "Description, if it opens a new one:"
+    } else {
+        "Description:"
+    });
+    let lines = pull.body.lines().filter(|line| !line.trim().is_empty());
+    body.list(lines.map(str::to_owned));
 }
 
 pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {
     let choice = |answer: &Answer| match answer {
-        Answer::Send if pull.continued.is_some() => {
+        Answer::Send if pull.adds_to().is_some() => {
             DialogChoice::approve("Add to the pull request")
         }
         Answer::Send => DialogChoice::approve("Open a pull request"),
@@ -146,7 +181,8 @@ pub(super) fn send(
     });
 }
 
-/// Ends a review that arrived, and opens GitHub's page for its pull request.
+/// Ends a review that arrived, and opens GitHub's page for its pull request
+/// unless a plugin opens it.
 /// One that didn't arrive stays open. Returns that the screen changed.
 pub(crate) fn ended(
     end: &SendEnd,
@@ -161,24 +197,21 @@ pub(crate) fn ended(
     let message = match &end.result {
         Err(why) => format!("The review stays open: {why}"),
         Ok(sent) => {
-            let branch = &sent.branch;
-            let page = end.pull.to.page(branch, &end.pull.title, &end.pull.body);
-            let earlier = end.pull.continued.as_ref();
-            let (done, next) = if earlier.is_some_and(|earlier| earlier.branch == *branch) {
-                ("Added to", "Its page is in your browser")
+            let said = end.said(sent);
+            if let OpenedBy::Plugin(plugin) = &end.pull.opened_by {
+                // Its answer comes with what the plugins did.
+                format!("{said} {plugin} opens the pull request…")
             } else {
-                ("Sent to", "Create the pull request in your browser")
-            };
-            // The review didn't show that code.
-            let joined = if sent.joined.is_empty() {
-                String::new()
-            } else {
-                let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
-                format!(" Read again, newer code was there: {}.", files.join(", "))
-            };
-            match browser::start(&page, &config.browser) {
-                Ok(()) => format!("{done} {branch}.{joined} {next}"),
-                Err(why) => format!("{done} {branch}.{joined} But {why}: {page}"),
+                let page = (end.pull.to).page(&sent.branch, &end.pull.title, &end.pull.body);
+                let next = if end.is_added(sent) {
+                    "Its page is in your browser"
+                } else {
+                    "Create the pull request in your browser"
+                };
+                match browser::start(&page, &config.browser) {
+                    Ok(()) => format!("{said} {next}"),
+                    Err(why) => format!("{said} But {why}: {page}"),
+                }
             }
         }
     };
