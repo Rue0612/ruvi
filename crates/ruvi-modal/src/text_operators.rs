@@ -15,7 +15,7 @@ type Spans = Vec<(usize, usize)>;
 
 impl OperatorKind {
     /// `true` for the operators that [`ModalEngine::apply_text_operator`] runs.
-    pub(crate) const fn rewrites_text(&self) -> bool {
+    pub(crate) const fn rewrites_text(self) -> bool {
         matches!(
             self,
             Self::Case(_) | Self::Comment | Self::Filter | Self::Missing(_)
@@ -28,7 +28,7 @@ impl ModalEngine {
     pub(crate) fn apply_text_operator(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         count: usize,
         target: OperatorTarget,
         range: ResolvedRange,
@@ -45,7 +45,7 @@ impl ModalEngine {
         self.motion_state.curswant = Some(current_display_col(editor));
         if !self.replaying_dot {
             self.last_change = Some(RepeatableEdit::NormalOperator {
-                op: op.clone(),
+                op,
                 register: None,
                 count,
                 target,
@@ -76,7 +76,7 @@ impl ModalEngine {
             return self.ask_program_for_selection(editor, start);
         }
         let start = vis.anchor.min(cur);
-        if self.rewrite_range(editor, &op, range)? {
+        if self.rewrite_range(editor, op, range)? {
             let col = match vis.kind {
                 VisualKind::Line => 0,
                 _ => char_idx_to_row_char_col(editor.active_buffer(), start).1,
@@ -176,7 +176,7 @@ impl ModalEngine {
     fn rewrite_range(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         range: ResolvedRange,
     ) -> Result<bool, ModalError> {
         match op {
