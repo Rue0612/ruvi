@@ -43,6 +43,8 @@ mod menu;
 mod plugin;
 #[path = "file_tree_preview.rs"]
 pub mod preview;
+#[path = "file_tree_problems.rs"]
+mod problems;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -238,6 +240,8 @@ pub struct FileTree {
     trash_backend: Box<dyn TrashBackend>,
     /// The Git mark of each file shown.
     marks: marks::Marks,
+    /// The worst problem of each file.
+    problems: problems::Problems,
     /// The browsing keys written at the foot.
     hints: hints::Hints,
     /// Entries shown before the filter narrowed them.
@@ -276,6 +280,7 @@ impl FileTree {
             menu: None,
             trash_backend: Box::new(OsTrashBackend),
             marks: marks::Marks::default(),
+            problems: problems::Problems::default(),
             hints: hints::default_hints(),
             unfiltered: 0,
             side: sidebar::Side::default(),

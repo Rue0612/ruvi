@@ -12,6 +12,7 @@ use ruvi_core::tx::BufferVersion;
 use serde_json::{Value, json};
 use tokio::io::{DuplexStream, ReadHalf, WriteHalf};
 
+use super::sync::closed_files_tests::open_file_update;
 use super::*;
 use crate::codec::{FrameReader, FrameWriter};
 use crate::jsonrpc::{Message, RequestId, ResponseError, error_codes};
@@ -770,17 +771,15 @@ async fn editor_events_reach_the_server_as_open_change_save_close() {
         "diagnostics": [{"range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}},
                          "severity": 2, "message": "m"}]
     });
-    let update = docs.diagnostics(&key, Some(params.clone())).unwrap();
+    let update = open_file_update(docs.published(&key, Some(params.clone())));
     assert_eq!(
         (update.server.as_str(), update.version, update.items.len()),
         ("mock", buf.version(), 1)
     );
     assert_eq!(update.encoding, super::PositionEncoding::Utf8);
     params["version"] = json!(0);
-    let update = docs.diagnostics(&key, Some(params.clone())).unwrap();
+    let update = open_file_update(docs.published(&key, Some(params.clone())));
     assert_eq!(update.version, ruvi_core::tx::BufferVersion(0));
-    params["uri"] = json!("file:///elsewhere/other.rs");
-    assert!(docs.diagnostics(&key, Some(params)).is_none());
 
     docs.handle(SyncCommand::Save {
         path: path.clone(),

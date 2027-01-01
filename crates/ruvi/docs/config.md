@@ -364,7 +364,7 @@ Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 
-Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them, and the file tree marks the files with errors and warnings (`:help file-tree`). Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 The theme says whether messages are plain text or on a filled block. `diagnostic_style = "blocks"` or `"text"` chooses one for every theme. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
 
