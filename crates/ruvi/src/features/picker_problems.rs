@@ -12,7 +12,7 @@ use ruvi_core::editor::diagnostics::LocatedDiagnostic;
 use ruvi_tui::ui::KeyHint;
 
 use super::recent::shown_path;
-use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of, highlight_spans_with};
 use super::{PROBLEMS_COMMAND, Picker};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
@@ -131,14 +131,8 @@ impl ProblemsSource {
             let file = &problem.text[..problem.file_end];
             spans.push(Span::file_icon(file.rsplit('/').next().unwrap_or(file)));
         }
-        let matched = ranker.match_positions(&problem.text, query);
-        let chars = problem.text.char_indices().enumerate();
-        spans.extend(chars.map(|(i, (at, ch))| {
-            let role = match matched.binary_search(&i) {
-                Ok(_) => Role::Match,
-                Err(_) => problem.role(at),
-            };
-            Span::new(&problem.text[at..at + ch.len_utf8()], role)
+        spans.extend(highlight_spans_with(&problem.text, query, ranker, |byte| {
+            problem.role(byte)
         }));
         Row {
             severity: Some(problem.severity),
