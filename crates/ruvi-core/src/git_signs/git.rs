@@ -16,7 +16,7 @@ use crate::timed::{run_until, run_writer_until};
 /// The largest output read, and so the largest indexed file with signs.
 const MAX_OUTPUT_BYTES: u64 = 10 * 1024 * 1024;
 /// How long each call may take. Only the thread of the signs waits for it.
-const LIMIT: Duration = Duration::from_secs(10);
+pub(super) const LIMIT: Duration = Duration::from_secs(10);
 /// Settings that win over every config file.
 const SAFE_CONFIG: [&str; 4] = [
     "-c",
@@ -56,9 +56,14 @@ fn whole((status, output): (ExitStatus, Vec<u8>)) -> Option<Vec<u8>> {
 /// Runs `git <args>` in `dir` and returns what it printed, or `None` when it
 /// failed, took too long or printed more than [`MAX_OUTPUT_BYTES`].
 pub(super) fn read(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    read_within(dir, args, LIMIT)
+}
+
+/// [`read`] under another `limit`.
+pub(super) fn read_within(dir: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
     let mut command = safe_git(dir);
     command.arg("--literal-pathspecs").args(args);
-    let end = Instant::now() + LIMIT;
+    let end = Instant::now() + limit;
     whole(run_until(command, MAX_OUTPUT_BYTES + 1, end).ok()?)
 }
 
