@@ -150,7 +150,7 @@ impl Tally {
     /// The answers of `session` so far.
     pub(super) fn of(session: &ReviewSession) -> Self {
         if session.read_only {
-            return Self::of_files(session);
+            return Self::of_files(&session.files);
         }
         let counts = session.files.iter().map(ReviewFile::hunk_counts);
         counts.fold(Self::default(), |sum, (accepted, rejected, pending)| Self {

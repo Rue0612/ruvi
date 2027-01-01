@@ -10,12 +10,13 @@ use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::external_plugins::browser;
+use crate::external_plugins::pull_list_actions::WantedPull;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
 use crate::*;
 
 const USAGE: &str = "Type its number, and another base if it has one: `:pullrequest 426 main`";
-const NO_PROJECT: &str = "Open a project first: this folder is not one";
-const NOT_ON_GITHUB: &str = "this project has no `origin` on GitHub";
+pub(super) const NO_PROJECT: &str = "Open a project first: this folder is not one";
+pub(super) const NOT_ON_GITHUB: &str = "this project has no `origin` on GitHub";
 /// The numbers of pull requests start with it, here and on GitHub.
 const NUMBER_SIGN: char = '#';
 
@@ -71,14 +72,47 @@ pub(crate) fn run_command(
     let Some((number, base)) = parse(&args) else {
         return modal.set_status_message(Some(USAGE.to_owned()));
     };
+    let get = move |to: Destination| to.code(number, base.as_deref(), None);
+    modal.set_status_message(Some(get_code(number, get, editor, services)));
+}
+
+/// Gets the code of a pull request chosen in a list. Returns what to say
+/// meanwhile.
+pub(super) fn get_listed(
+    wanted: WantedPull,
+    editor: &EditorState,
+    services: &RuntimeServices,
+) -> String {
+    let number = wanted.number;
+    get_code(number, |to| code_of(wanted, &to), editor, services)
+}
+
+/// The code of `wanted`, while the project is still the one of the list.
+pub(super) fn code_of(wanted: WantedPull, to: &Destination) -> Result<PullRequestCode, String> {
+    if to.repository != wanted.repository {
+        let (was, now) = (&wanted.repository, &to.repository);
+        return Err(format!(
+            "the list is of {was}, and this project is {now} now"
+        ));
+    }
+    to.code(wanted.number, Some(&wanted.base), Some(wanted.text))
+}
+
+/// Runs `get` with the project in the background; [`arrived`] shows the code.
+/// Returns what to say meanwhile.
+fn get_code(
+    number: u32,
+    get: impl FnOnce(Destination) -> Result<PullRequestCode, String> + Send + 'static,
+    editor: &EditorState,
+    services: &RuntimeServices,
+) -> String {
     let Some(folder) = services.late_plugins.folder().map(Path::to_path_buf) else {
-        return modal.set_status_message(Some(NO_PROJECT.to_owned()));
+        return NO_PROJECT.to_owned();
     };
-    modal.set_status_message(Some(format!("Getting pull request #{number} from GitHub…")));
     let (events, from) = (services.event_tx.clone(), editor.active_tab_id());
     std::thread::spawn(move || {
         let to = Destination::find(&folder).ok_or_else(|| NOT_ON_GITHUB.to_owned());
-        let result = to.and_then(|to| to.code(number, base.as_deref()));
+        let result = to.and_then(get);
         let fetched = Fetched {
             number,
             result,
@@ -87,6 +121,7 @@ pub(crate) fn run_command(
         // It fails only when Ruvi is closing.
         let _ = events.send(AppEvent::PullRequest(Arc::new(fetched)));
     });
+    format!("Getting pull request #{number} from GitHub…")
 }
 
 /// Shows the code that arrived. The user goes there only if they still wait
