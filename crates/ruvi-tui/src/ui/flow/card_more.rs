@@ -35,12 +35,9 @@ pub(super) fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isi
     )
 }
 
-/// Whether nothing of `b` is on the screen. The lines of a folder with no
-/// label can go on under it.
+/// Whether no cell of `b` is on the screen.
 pub(super) fn is_off(b: &MapBox, canvas: Canvas) -> bool {
     let (x, y, width, height) = on_canvas(b, canvas);
-    let lines = b.card.as_ref().map_or(0, |card| card.lines.len());
-    let height = height + lines.cast_signed();
     let (cols, rows) = (canvas.rect.width, canvas.rect.height);
     x + width <= 0
         || y + height <= 0

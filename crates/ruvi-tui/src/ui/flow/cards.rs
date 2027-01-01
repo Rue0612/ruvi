@@ -13,7 +13,7 @@ use crate::ui::render::UiTheme;
 
 use super::board::draw_headings;
 use super::card_detail::{draw_captions, draw_detail};
-use super::card_folder::{draw_plain, draw_tab};
+use super::card_folder::{draw_plain, draw_tab, plain_top};
 use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
 use super::card_links::{draw_labels, draw_links, draw_shapes};
@@ -343,8 +343,7 @@ pub(super) fn draw_card(
         draw_border(b, glyphs, canvas, grid, line);
         (2, 1)
     } else if plain {
-        // In the middle of what is under the tab.
-        (2, 1 + b.height.saturating_sub(2) / 2)
+        (2, plain_top(b, under))
     } else if folder {
         draw_tab(b, card, color, canvas, grid, theme);
         (2, 1)
