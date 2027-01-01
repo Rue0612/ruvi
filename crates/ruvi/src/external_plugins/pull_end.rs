@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 
 use ruvi_core::review::{HunkDecision, ReviewFile};
 
+use super::confirm::sanitize_line;
+use super::pull_comment::CommentWay;
 use super::review_actions::Tally;
 
 /// Characters of a commit's name that tell it from the others.
@@ -12,9 +14,11 @@ const SHORT_COMMIT: usize = 7;
 /// What the user thinks of a pull request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ReadingEnd {
+    /// `owner/name` on GitHub.
+    pub(crate) repository: String,
     pub(crate) number: u32,
     pub(crate) page: String,
-    pub(super) commit: String,
+    pub(crate) commit: String,
     /// Its files, or its steps, by answer.
     pub(crate) tally: Tally,
     /// What [`Self::tally`] counts.
@@ -23,15 +27,38 @@ pub(crate) struct ReadingEnd {
     pub(crate) notes: Vec<(String, String)>,
     /// Whether it shows by itself after the last answer.
     pub(crate) after_last: bool,
+    /// How the notes can go to GitHub.
+    pub(crate) comment_way: CommentWay,
 }
 
 impl ReadingEnd {
     /// The notes, to paste where the author reads.
     pub(crate) fn text(&self) -> String {
-        let commit = self.commit.get(..SHORT_COMMIT).unwrap_or(&self.commit);
-        let mut text = format!("Notes on {} at {commit}:\n\n", self.page);
+        format!(
+            "Notes on {} at {}:\n\n{}",
+            self.page,
+            self.short_commit(),
+            self.list()
+        )
+    }
+
+    /// The same, as a comment on the pull request.
+    pub(crate) fn comment(&self) -> String {
+        format!(
+            "Notes from reading {} in Ruvi:\n\n{}",
+            self.short_commit(),
+            self.list()
+        )
+    }
+
+    fn short_commit(&self) -> &str {
+        self.commit.get(..SHORT_COMMIT).unwrap_or(&self.commit)
+    }
+
+    fn list(&self) -> String {
+        let mut text = String::new();
         for (place, why) in &self.notes {
-            let _ = writeln!(text, "- `{place}`: {why}");
+            let _ = writeln!(text, "- {}: {why}", as_code(place));
         }
         match self.tally.pending {
             0 => {}
@@ -42,6 +69,18 @@ impl ReadingEnd {
         }
         text
     }
+}
+
+/// `place` as code in Markdown. A stranger chose its path, which could end the
+/// code and go on as a link or a mention.
+fn as_code(place: &str) -> String {
+    let place = sanitize_line(place);
+    let longest = place.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    if longest == 0 {
+        return format!("`{place}`");
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("{fence} {place} {fence}")
 }
 
 /// Where a change is needed in `file`, and why: one note for each reason.

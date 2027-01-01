@@ -13,6 +13,7 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
 use super::host_ui::PluginUi;
+use super::pull_comment::{CommentWay, Comments};
 pub(crate) use super::pull_end::ReadingEnd;
 use super::pull_end::notes_of;
 use super::pull_explain::{explanations, introduction};
@@ -94,6 +95,7 @@ pub(super) struct PullReadings {
     closed: BTreeMap<(String, u32), (String, Tally, Vec<ReviewFile>)>,
     /// How the map of the next one shows: as the last one did.
     by_folder: bool,
+    pub(super) comments: Comments,
 }
 
 impl PullReadings {
@@ -420,7 +422,8 @@ impl PluginUi {
             .iter()
             .find(|s| s.id == id)?;
         let files = reading.files.iter().zip(&session.files);
-        Some(ReadingEnd {
+        let mut end = ReadingEnd {
+            repository: reading.repository.clone(),
             number: reading.number,
             page: reading.page.clone(),
             commit: reading.commit.clone(),
@@ -430,7 +433,11 @@ impl PluginUi {
                 .flat_map(|(facts, file)| notes_of(&facts.path, file))
                 .collect(),
             after_last,
-        })
+            comment_way: CommentWay::Nobody,
+        };
+        let (repository, comment) = (&reading.repository, end.comment());
+        end.comment_way = (self.reviews).comment_way(repository, end.number, &comment);
+        Some(end)
     }
 
     /// Whether `buffer` shows the code of a pull request, which no plugin

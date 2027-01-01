@@ -84,9 +84,9 @@ pub use self::packages::{
 };
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::pull_request::{
-    MAX_LISTED_PULLS, PullRequestInfo, PullRequestListParams, PullRequestListResult,
-    PullRequestOpenParams, PullRequestOpenResult, PullRequestState, PullRequestStateParams,
-    PullRequestStateResult,
+    MAX_LISTED_PULLS, PullRequestCommentParams, PullRequestCommentResult, PullRequestInfo,
+    PullRequestListParams, PullRequestListResult, PullRequestOpenParams, PullRequestOpenResult,
+    PullRequestState, PullRequestStateParams, PullRequestStateResult,
 };
 pub use self::review::{
     MAX_LIST_NAME, RejectionReason, ReviewAppliedFile, ReviewBase, ReviewBodyPart,

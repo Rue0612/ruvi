@@ -50,6 +50,7 @@ pub(crate) fn code() -> PullRequestCode {
 /// What the end of a reading of [`code`] is, with one note.
 pub(crate) fn an_end() -> ReadingEnd {
     ReadingEnd {
+        repository: code().repository,
         number: 426,
         page: code().page(),
         commit: COMMIT.to_owned(),
@@ -61,6 +62,7 @@ pub(crate) fn an_end() -> ReadingEnd {
         unit: FILE,
         notes: vec![("src/a.rs:1".to_owned(), "say why".to_owned())],
         after_last: false,
+        comment_way: CommentWay::Nobody,
     }
 }
 

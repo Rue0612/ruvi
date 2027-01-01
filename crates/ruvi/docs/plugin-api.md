@@ -14,7 +14,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
-- `pull-requests` — Answer Ruvi's list of the project's open pull requests (`:help pull-requests`), and open the one of a review that the user accepted (`:help open-pull-request`). It learns the name of the repository, the branch, the title and the text, never the code
+- `pull-requests` — Answer Ruvi's list of the project's open pull requests (`:help pull-requests`), open the one of a review that the user accepted (`:help open-pull-request`), and send the user's notes on one as a comment (`:help read-pull-request`). It learns the name of the repository, the branch, the title and the text, and the notes with their files and lines, never the code
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
@@ -473,10 +473,11 @@ rules = { file = "~/rules.md" }
 - `pull-request/list` (request) — `{ "repository" }`, as `owner/name`: the user looks at the list you asked for with `pull-request/browse`, or refreshes it. Answer within two minutes `{ "pulls": [{ "number", "title", "body"?, "bodyCut"?, "author", "bot"?, "base", "commit", "draft"?, "updatedAt"? }], "signedIn"?, "more"? }`: the open ones, the last changed first, 100 at most. `body` is its text in Markdown, `bodyCut` says that this is only the start of it, `base` the branch it goes into, `commit` its newest one, and `updatedAt` seconds since 1970. `more` says that there are others. The message of an error is shown in the list. Needs `pull-requests`
 - `pull-request/open` (request) — `{ "repository", "base", "branch", "commit", "title", "body" }`: the user said yes, and Ruvi pushed `branch`. Open its pull request into `base`, and answer within 30 seconds `{ "number" }`. It can come again for the same branch, so look for an open one first and answer with that, without changing its text. The message of an error is shown, and GitHub's page opens instead. Needs `pull-requests`, and no other plugin may have it
 - `pull-request/state` (request) — `{ "repository", "branch" }`: before the question about a review that continues a pull request. Answer within 10 seconds `{ "state": "open"|"closed"|"merged"|"none", "number"? }` for the newest pull request of `branch`; `closed` means without a merge. An error counts as open. Needs `pull-requests`, and no other plugin may have it
+- `pull-request/comment` (request) — `{ "repository", "number", "body" }`: the user read the pull request, saw all of `body` and said yes. Add it as one comment, as it is, and answer within 30 seconds `{ "comment" }`, its id on GitHub. It is never a review: don't approve or ask for changes with it. Don't send it twice. The message of an error is shown. Needs `pull-requests`, and no other plugin may have it
 - `review/pull-request` — `{ "review", "repository", "branch", "number", "url" }`: the pull request of your finished review is open. It comes after `review/resolved`, or never: then the user opens it on GitHub's page, or Ruvi closed first
 - `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it, or went back to that text). Without `buffer` the file is closed
 
-All but the first two and the three `pull-request/` ones are notifications. A plugin that isn't running misses them.
+All but the first two and the four `pull-request/` ones are notifications. A plugin that isn't running misses them.
 
 ### Plugin → Ruvi
 
