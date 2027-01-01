@@ -1,0 +1,41 @@
+# `!` with a motion, doubled, and on a selection.
+
+text   dog\n  b\n\n  c\n  a
+!!sort<CR> =>   dog\n  b\n\n  c\n  a @0,2
+!jsort<CR> =>   b\n  dog\n\n  c\n  a @0,2
+!ipsort<CR> =>   b\n  dog\n\n  c\n  a @0,2
+j!aptr a-z x<CR> =>   xxx\n  x\n\n  c\n  a @0,2
+3!!sort<CR> => \n  b\n  dog\n  c\n  a @0,0
+!3!sort<CR> => \n  b\n  dog\n  c\n  a @0,0
+j5!!tr a-z x<CR> =>   dog\n  x\n\n  x\n  x @1,2
+!Gsort<CR> => \n  a\n  b\n  c\n  dog @0,0
+G!ksort<CR> =>   dog\n  b\n\n  a\n  c @3,2
+jj!ksort<CR> =>   dog\n\n  b\n  c\n  a @1,0
+!2jtr a-z x<CR> =>   xxx\n  x\n\n  c\n  a @0,2
+!iwtr a-z x<CR> =>   xxx\n  b\n\n  c\n  a @0,2
+2w!btr a-z x<CR> =>   xxx\n  x\n\n  c\n  a @0,2
+!}tr a-z x<CR> =>   xxx\n  x\n\n  c\n  a @0,2
+j!{tr a-z x<CR> =>   xxx\n  b\n\n  c\n  a @0,2
+!/c<CR>tr a-z x<CR> =>   xxx\n  x\n\n  x\n  a @0,2
+majj!'atr a-z x<CR> =>   xxx\n  x\n\n  c\n  a @0,2
+"a!!tr a-z x<CR> =>   xxx\n  b\n\n  c\n  a @0,2
+Vj!sort<CR> =>   b\n  dog\n\n  c\n  a @0,2
+vj!sort<CR> =>   b\n  dog\n\n  c\n  a @0,2
+<C-v>j!sort<CR> =>   b\n  dog\n\n  c\n  a @0,2
+!!echo b | tr b d<CR> => d\n  b\n\n  c\n  a @0,0
+!jtr a-z x<CR>u =>   dog\n  b\n\n  c\n  a @0,0
+!!tr a-z x<CR>j!!!<CR> =>   xxx\n  x\n\n  c\n  a @1,2
+# The line that it writes, and where <Esc> leaves the cursor.
+!j<Esc>:<Up><BS>d<CR> => \n  c\n  a @0,0
+G!k<Esc> =>   dog\n  b\n\n  c\n  a @3,0
+j2l!k<Esc> =>   dog\n  b\n\n  c\n  a @0,2
+jl!ip<Esc> =>   dog\n  b\n\n  c\n  a @0,0
+3l2!!<Esc> =>   dog\n  b\n\n  c\n  a @0,3
+3l!l<Esc> =>   dog\n  b\n\n  c\n  a @0,3
+j3lvk!<Esc> =>   dog\n  b\n\n  c\n  a @0,2
+lVj!<Esc> =>   dog\n  b\n\n  c\n  a @0,0
+x!!<Esc>x => dog\n  b\n\n  c\n  a @0,0
+
+text 
+!!echo hi<CR> => hi @0,0
+!Gecho hi<CR> => hi @0,0

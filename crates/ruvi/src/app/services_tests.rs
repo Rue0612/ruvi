@@ -20,6 +20,7 @@ impl RuntimeServices {
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             last_used: crate::app::recent::LastUsed::default(),
+            missing_language: app::missing_language::MissingLanguage::default(),
             lsp: None,
             pending_save: None,
             programs: app::programs::ProgramState::default(),

@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use ruvi_core::flow::{
     FlowActionState, FlowBorder, FlowCardState, FlowColumnState, FlowDetail, FlowEdgeState,
     FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines,
-    FlowMapActionState, FlowNodeKind, FlowNodeState, FlowPlace, FlowProgress, FlowReviewLayout,
-    FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowMapActionState, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace, FlowProgress,
+    FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_core::review::DiffSide;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -17,10 +17,11 @@ use ruvi_protocols::plugin::{
     FlowGroup as ProtoFlowGroup, FlowLayout as ProtoFlowLayout, FlowMapAction,
     FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowSpan as ProtoFlowSpan,
     FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget, FlowViewMode as ProtoFlowViewMode,
-    ReviewId, ReviewLayout, ReviewSide, ViewId,
+    ReviewId, ReviewLayout, ReviewSide, UiFlowOpenParams, ViewId,
 };
 
 use super::FlowJumpTarget;
+use crate::external_plugins::confirm::without_asker;
 
 pub(super) fn flow_err_to_rpc(err: &FlowError) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, err.to_string())
@@ -282,5 +283,27 @@ fn from_proto_node(node: ProtoFlowNode) -> FlowNodeState {
         group: node.group,
         tags: node.tags,
         card: node.card.map(from_proto_card),
+    }
+}
+
+pub(super) fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
+    FlowOpenSpec {
+        title: params.title.as_deref().map(without_asker),
+        nodes: map_nodes(params.nodes),
+        edges: map_edges(params.edges),
+        active: params.active,
+        mode: from_proto_mode(params.mode),
+        filters: map_filters(params.filters),
+        groups: map_groups(params.groups),
+        active_filter: params.active_filter,
+        layout: from_proto_layout(params.layout),
+        columns: map_columns(params.columns),
+        stages: map_columns(params.stages),
+        folders: params.folders,
+        map_folders: params.map_folders,
+        map_name: params.map_name,
+        summary: map_spans(params.summary),
+        back: params.back,
+        map_actions: map_actions(params.actions),
     }
 }

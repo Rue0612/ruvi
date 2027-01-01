@@ -206,3 +206,37 @@ fn an_empty_part_of_the_map_offers_only_the_maps_actions() {
         ["Map/Show the whole map gg", "Map/Go back q"]
     );
 }
+
+#[test]
+fn a_key_offers_what_is_selected_in_the_chat() {
+    let (mut ui, mut editor) = chat_tab();
+    let modal = registry();
+    let second = row_of(&ui, &editor, "second");
+    let first = row_of(&ui, &editor, "first");
+    let (offer, at) = ui.selection_offer(&mut editor, modal.registry()).unwrap();
+    assert!(listed(&offer).contains(&"/Copy message yy".to_owned()));
+    assert_eq!(at.0, second, "the last message is the one selected");
+    let _ = ui.chat_command(chat::PREV_MESSAGE, &mut editor);
+    let (_, at) = ui.selection_offer(&mut editor, modal.registry()).unwrap();
+    assert_eq!(at.0, first);
+}
+
+#[test]
+fn a_key_offers_what_is_selected_on_the_map() {
+    let (mut ui, mut editor) = map_tab();
+    let modal = registry();
+    let clicked = place_of(&ui, &editor, "claude-6");
+    let by_click = ui
+        .right_click_offer(&mut editor, modal.registry(), clicked)
+        .unwrap();
+    let (offer, at) = ui.selection_offer(&mut editor, modal.registry()).unwrap();
+    assert_eq!(listed(&offer), listed(&by_click));
+    assert!(clicked.0 - at.0 <= 1, "{at:?}");
+}
+
+#[test]
+fn a_key_offers_nothing_in_a_window() {
+    let mut editor = editor();
+    let offer = PluginUi::default().selection_offer(&mut editor, registry().registry());
+    assert!(offer.is_none());
+}

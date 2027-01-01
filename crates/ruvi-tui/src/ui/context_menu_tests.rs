@@ -200,3 +200,18 @@ fn short_terminal_scrolls_selected_item_into_view_and_aligns_hit_test() {
         Some(3)
     );
 }
+
+#[test]
+fn a_menu_leaves_the_row_it_was_asked_for_on_in_sight_when_it_can() {
+    let top = |row, rows| {
+        let mut menu = menu();
+        menu.at.0 = row;
+        let area = context_menu_area(&menu, 40, rows).unwrap();
+        (area.top, area.top + area.height)
+    };
+    assert_eq!(top(2, 20).0, 3, "under it");
+    assert_eq!(top(18, 20).1, 18, "over it, without room under it");
+    // No room on either side: it only stays on the screen.
+    let (start, end) = top(3, 5);
+    assert!(start < end && end <= 5);
+}

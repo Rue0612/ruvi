@@ -13,7 +13,7 @@ use super::{
 };
 use crate::flow::card::FlowSpan;
 use crate::flow::mark::{BoxMark, FlowMark};
-use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget};
+use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget, HOST_OWNER};
 use crate::truncate::truncate_end;
 
 /// Cells a box takes beside its title: the left line, the cell of the
@@ -290,7 +290,10 @@ fn group_note(session: &FlowSession, label: &str, members: &[usize]) -> Vec<Flow
         return Vec::new();
     }
     let of_review = |i: &usize| matches!(session.nodes[*i].target, FlowTarget::Review { .. });
-    let what = if members.iter().all(of_review) {
+    let what = if session.plugin == HOST_OWNER {
+        // Its maps have a node for each file (decision 0090).
+        "file"
+    } else if members.iter().all(of_review) {
         "change"
     } else {
         "item"
