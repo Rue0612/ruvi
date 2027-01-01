@@ -6,6 +6,7 @@ use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
 use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND};
+use ruvi_protocols::lsp::will_rename::PathRename;
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -394,18 +395,19 @@ pub(crate) fn apply_host_requests(
             | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }
+            HostRequest::RenamePath { old_path, new_path } => {
+                let rename = PathRename {
+                    old: old_path,
+                    new: new_path,
+                };
+                super::path_rename::ask(&rename, editor, modal, config, services);
+            }
             HostRequest::PathRenamed { old_path, new_path } => {
-                editor.rename_open_buffer_path(&old_path, &new_path);
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&old_path);
-                    let _ = w.watch_buffer_file(&new_path);
-                }
-                sync_buffer_services(editor, modal, services, config);
-                super::tree::forget_problems(services, &old_path);
-                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
-                services
-                    .plugin_events
-                    .push(PluginEvent::FileDidRename { old_path, new_path });
+                let moved = PathRename {
+                    old: old_path,
+                    new: new_path,
+                };
+                super::path_rename::follow(moved, editor, modal, config, services);
             }
             HostRequest::PathRemoved(path) => {
                 if let Some(ref mut w) = services.watcher {

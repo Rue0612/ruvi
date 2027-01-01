@@ -339,10 +339,20 @@ fn plan_outcome(
     client: &LspClient,
     request: &RefactorRequest,
 ) -> RefactorOutcome {
+    edit_outcome(edit, client, &request.versions)
+}
+
+/// The plan for what `client` wants to change, when it has the open files at
+/// `versions`.
+pub(super) fn edit_outcome(
+    edit: Option<WorkspaceEdit>,
+    client: &LspClient,
+    versions: &HashMap<PathBuf, BufferVersion>,
+) -> RefactorOutcome {
     let Some(edit) = edit else {
         return RefactorOutcome::Nothing;
     };
-    match plan_of(edit, client.position_encoding(), &request.versions) {
+    match plan_of(edit, client.position_encoding(), versions) {
         Ok(plan) if plan.files.is_empty() => RefactorOutcome::Nothing,
         Ok(plan) => RefactorOutcome::Edit(plan),
         Err(why) => RefactorOutcome::Failed(why),
@@ -352,6 +362,7 @@ fn plan_outcome(
 #[path = "refactor_ask.rs"]
 mod ask;
 use ask::ask;
+pub(super) use ask::fold_fallback;
 #[path = "refactor_plan.rs"]
 mod plan;
 pub use plan::plan_of;
