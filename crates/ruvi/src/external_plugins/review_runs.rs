@@ -12,6 +12,16 @@ use toml::{Table, Value};
 
 use crate::file_index::walker;
 
+#[path = "review_runs_lists.rs"]
+mod lists;
+
+#[cfg(test)]
+use lists::{
+    AGENT_SETTINGS, AGENT_TEXT, BUILD_SETTINGS, CI, CODE_EDITOR, CONTAINER_SETTINGS, GIT_HOOK,
+    RUST_ANALYZER,
+};
+use lists::{BUILD_CODE, when_by_path};
+
 /// File name of a crate's manifest.
 pub(super) const MANIFEST_NAME: &str = "Cargo.toml";
 /// File name of what tells Git and GitHub how to treat each file.
@@ -26,78 +36,8 @@ const MACRO_TYPE: &str = "proc-macro";
 /// Folders of a crate whose files a build never runs.
 const TEST_FOLDERS: &[&str] = &["tests", "benches", "examples"];
 
-const BUILD_CODE: &str = "runs at the next build";
-const BUILD_SETTINGS: &str = "chooses what the next build runs";
-const RUST_ANALYZER: &str = "can name commands for rust-analyzer";
-const GIT_HOOK: &str = "can run at the next commit";
-const CODE_EDITOR: &str = "can name commands for VS Code";
-const AGENT_SETTINGS: &str = "can name commands for AI agents";
-const AGENT_TEXT: &str = "AI agents take it as orders";
-const CI: &str = "runs on the CI server after a push";
 /// Said only of a review that nobody reads in Ruvi.
 const SHOWN: &str = "chooses what GitHub shows";
-
-/// File names, in lower case: file systems that ignore case load them in
-/// any.
-const NAMES: &[(&str, &str)] = &[
-    ("build.rs", BUILD_CODE),
-    ("cargo.toml", BUILD_SETTINGS),
-    ("cargo.lock", BUILD_SETTINGS),
-    ("rust-toolchain", BUILD_SETTINGS),
-    ("rust-toolchain.toml", BUILD_SETTINGS),
-    ("rust-analyzer.toml", RUST_ANALYZER),
-    (".rust-analyzer.toml", RUST_ANALYZER),
-    (".pre-commit-config.yaml", GIT_HOOK),
-    (".mcp.json", AGENT_SETTINGS),
-    ("agents.md", AGENT_TEXT),
-    ("agents.override.md", AGENT_TEXT),
-    ("claude.md", AGENT_TEXT),
-    ("claude.local.md", AGENT_TEXT),
-    ("gemini.md", AGENT_TEXT),
-    ("action.yml", CI),
-    ("action.yaml", CI),
-    (".gitlab-ci.yml", CI),
-    (".travis.yml", CI),
-    (".drone.yml", CI),
-    (".cirrus.yml", CI),
-    (".cirrus.star", CI),
-    (".woodpecker.yml", CI),
-    (".woodpecker.yaml", CI),
-    (".build.yml", CI),
-    ("appveyor.yml", CI),
-    (".appveyor.yml", CI),
-    ("azure-pipelines.yml", CI),
-    ("azure-pipelines.yaml", CI),
-    ("bitbucket-pipelines.yml", CI),
-    ("jenkinsfile", CI),
-];
-/// Folders, in lower case, whose files all count.
-const FOLDERS: &[(&str, &str)] = &[
-    (".cargo", BUILD_SETTINGS),
-    (".githooks", GIT_HOOK),
-    (".husky", GIT_HOOK),
-    (".vscode", CODE_EDITOR),
-    (".claude", AGENT_SETTINGS),
-    (".codex", AGENT_SETTINGS),
-    (".gemini", AGENT_SETTINGS),
-    (".agents", AGENT_SETTINGS),
-    (".agent", AGENT_SETTINGS),
-    ("_agents", AGENT_SETTINGS),
-    ("_agent", AGENT_SETTINGS),
-];
-/// Folders of the project's root, in lower case, with CI jobs.
-const CI_FOLDERS: &[&str] = &[
-    ".github/workflows/",
-    ".github/actions/",
-    ".gitea/workflows/",
-    ".forgejo/workflows/",
-    ".circleci/",
-    ".buildkite/",
-    ".woodpecker/",
-    ".semaphore/",
-    ".builds/",
-    ".teamcity/",
-];
 
 /// An accepted file that can run on its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,24 +140,6 @@ fn waits(file: &ReviewFile) -> bool {
 /// The path of `file` from the project's `root`.
 fn inside<'a>(root: &Path, file: &'a ReviewFile) -> &'a Path {
     file.path.strip_prefix(root).unwrap_or(&file.path)
-}
-
-/// What `path`, from the project's root, alone says about when it runs.
-fn when_by_path(path: &Path) -> Option<&'static str> {
-    let parts: Vec<String> = path
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
-        .collect();
-    let (name, folders) = parts.split_last()?;
-    let whole = parts.join("/");
-    if CI_FOLDERS.iter().any(|folder| whole.starts_with(folder)) {
-        return Some(CI);
-    }
-    let folder = FOLDERS
-        .iter()
-        .find(|(key, _)| folders.iter().any(|f| f == key));
-    let named = || NAMES.iter().find(|(key, _)| key == name);
-    folder.or_else(named).map(|(_, when)| *when)
 }
 
 /// Which text of a reviewed manifest counts.

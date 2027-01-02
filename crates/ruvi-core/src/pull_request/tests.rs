@@ -442,3 +442,15 @@ fn a_long_description_is_cut_at_a_line() {
     assert!(page.len() <= MAX_PAGE_BYTES);
     assert!(page.ends_with(&format!("a%20long%20line%0A%0A{}", encode(CUT))));
 }
+
+#[test]
+fn is_plain_rejects_malformed_branch_refs() {
+    for good in ["main", "feat/review-1", "release_v1.2"] {
+        assert!(is_plain(good), "expected valid branch: {good:?}");
+    }
+    for bad in [
+        "", "-main", "/main", "main/", "a..b", "main@{0}", "a//b", "main:bad",
+    ] {
+        assert!(!is_plain(bad), "expected rejected branch: {bad:?}");
+    }
+}

@@ -74,3 +74,19 @@ fn names_are_looked_up_in_a_part_of_a_huge_step() {
     let rig = Explaining::new(&code);
     assert!(!rig.explained().steps[0].next[0].is_found);
 }
+
+#[test]
+fn trivial_link_names_never_verify() {
+    let lines = [
+        "fn parse_review() -> Result<(), ()> { let x = 1; if x == 1 { Ok(()) } else { Err(()) } }"
+            .to_owned(),
+    ];
+    let lookup = Lookup(vec![vec![&lines[..]]]);
+    for trivial in ["fn", "let", "if", "Ok", "Err", "self", "return", "ab", "x"] {
+        assert!(
+            !lookup.has(0, trivial),
+            "must reject trivial name {trivial:?}"
+        );
+    }
+    assert!(lookup.has(0, "parse_review"));
+}

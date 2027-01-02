@@ -379,7 +379,14 @@ fn free_name(scratch: &Scratch, title: &str) -> Result<String, String> {
 /// Whether the name of a branch reads as it is.
 fn is_plain(branch: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
-    branch.chars().all(plain)
+    !branch.is_empty()
+        && !branch.starts_with('-')
+        && !branch.starts_with('/')
+        && !branch.ends_with('/')
+        && !branch.contains("..")
+        && !branch.contains("@{")
+        && !branch.contains("//")
+        && branch.chars().all(plain)
 }
 
 /// `owner/name` of the repository at `address`, when it is on GitHub.

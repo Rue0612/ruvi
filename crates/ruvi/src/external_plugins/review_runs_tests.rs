@@ -46,6 +46,21 @@ fn each_kind_of_file_is_known_by_its_path() {
         (".mcp.json", AGENT_SETTINGS),
         ("docs/AGENTS.md", AGENT_TEXT),
         (".github/workflows/ci.yml", CI),
+        ("Makefile", BUILD_SETTINGS),
+        ("Justfile", BUILD_SETTINGS),
+        ("CMakeLists.txt", BUILD_SETTINGS),
+        ("package.json", BUILD_SETTINGS),
+        ("pyproject.toml", BUILD_SETTINGS),
+        ("setup.py", BUILD_CODE),
+        ("conftest.py", BUILD_CODE),
+        (".envrc", BUILD_SETTINGS),
+        (".mise.toml", BUILD_SETTINGS),
+        (".gitmodules", BUILD_SETTINGS),
+        (".devcontainer/devcontainer.json", CONTAINER_SETTINGS),
+        (".cursor/rules.md", AGENT_SETTINGS),
+        (".cursorrules", AGENT_TEXT),
+        (".windsurfrules", AGENT_TEXT),
+        (".github/copilot-instructions.md", AGENT_TEXT),
     ] {
         assert_eq!(when_by_path(Path::new(path)), Some(when), "{path}");
     }

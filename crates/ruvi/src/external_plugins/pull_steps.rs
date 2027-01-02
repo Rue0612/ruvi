@@ -254,9 +254,25 @@ impl<'a> Lookup<'a> {
     }
 
     fn has(&self, step: usize, name: &str) -> bool {
+        if is_trivial_link_name(name) {
+            return false;
+        }
         let mut lines = self.0[step].iter().copied().flatten();
         lines.any(|line| has_word(line, name))
     }
+}
+
+/// Common keywords, boilerplate tokens, and very short names that appear
+/// across unrelated steps and cannot verify a link (decision 0165).
+const TRIVIAL_LINK_NAMES: &[&str] = &[
+    "fn", "let", "mut", "pub", "use", "mod", "for", "while", "loop", "match", "else", "return",
+    "self", "Self", "true", "false", "const", "static", "struct", "enum", "impl", "trait", "type",
+    "where", "async", "await", "move", "ref", "Some", "None", "Ok", "Err", "def", "class",
+    "import", "from", "function", "var", "null", "void", "int", "str", "bool",
+];
+
+fn is_trivial_link_name(name: &str) -> bool {
+    name.chars().count() < 3 || TRIVIAL_LINK_NAMES.contains(&name)
 }
 
 /// The lines that `part` is about: those it names, with the changes that
